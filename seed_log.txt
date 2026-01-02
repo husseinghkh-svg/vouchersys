@@ -1,0 +1,3 @@
+Hello from test seed
+Prisma imported
+Bcrypt imported

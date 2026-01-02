@@ -1,0 +1,167 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  phone         String?
+  username      String?    @unique
+  name          String     @default("مستخدم")
+  image         String?
+  passwordHash  String?
+  points        Int        @default(5)
+  role          String     @default("ADMIN")
+  emailVerified DateTime?
+  phoneVerified Boolean    @default(false)
+  
+  // Verification
+  verificationCode   String?
+  verificationExpiry DateTime?
+  
+  // Referral System
+  referralCode      String?    @unique  // User's unique referral code
+  referredById      String?              // Who referred this user
+  referredBy        User?      @relation("Referrals", fields: [referredById], references: [id])
+  referrals         User[]     @relation("Referrals")  // Users this user referred
+  referralPoints    Int        @default(0)  // Earned referral points (separate from main points)
+  
+  // OAuth Relations
+  accounts      Account[]
+  sessions      Session[]
+  
+  // App Relations
+  vouchers      Voucher[]
+  campaigns     Campaign[]
+  
+  // Referral logs
+  referralsMade     Referral[] @relation("ReferrerUser")
+  referralsReceived Referral[] @relation("ReferredUser")
+  
+  // Orders
+  orders            Order[]
+}
+
+// Order for point purchases
+model Order {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  
+  packageId     String   // Package ID (starter, pro, etc.)
+  packageName   String   // Package name at time of purchase
+  points        Int      // Points purchased
+  amount        Float    // Amount in currency
+  currency      String   @default("USD")
+  
+  status        String   @default("PENDING") // PENDING, COMPLETED, FAILED, REFUNDED
+  paymentMethod String?  // stripe, paypal, manual
+  paymentId     String?  // External payment ID
+  
+  createdAt     DateTime @default(now())
+  completedAt   DateTime?
+}
+
+// Track referrals and their status
+model Referral {
+  id            String   @id @default(cuid())
+  
+  referrerId    String   // User who made the referral
+  referrer      User     @relation("ReferrerUser", fields: [referrerId], references: [id])
+  
+  referredId    String   // User who was referred
+  referred      User     @relation("ReferredUser", fields: [referredId], references: [id])
+  
+  status        String   @default("PENDING") // PENDING, COMPLETED, REWARDED
+  pointsEarned  Int      @default(0)
+  
+  createdAt     DateTime @default(now())
+  completedAt   DateTime? // When the referred user made a purchase
+  rewardedAt    DateTime? // When the referrer received the points
+}
+
+// Required for NextAuth.js OAuth
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+// Required for NextAuth.js sessions
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  startDate   DateTime
+  endDate     DateTime?
+  
+  // Owner
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  
+  vouchers    Voucher[]
+}
+
+model Voucher {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  value       Float
+  type        String   // FIXED, PERCENTAGE
+  status      String   @default("ACTIVE") // ACTIVE, EXPIRED, USED, DISABLED
+  currentUses Int      @default(0)
+  maxUses     Int      @default(1)
+  expiryDate  DateTime?
+  
+  // Owner
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  campaignId  String?
+  campaign    Campaign? @relation(fields: [campaignId], references: [id])
+  
+  // Customer Details
+  customerName  String?
+  customerPhone String?
+  
+  logs        RedemptionLog[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model RedemptionLog {
+  id          String   @id @default(cuid())
+  voucherId   String
+  voucher     Voucher  @relation(fields: [voucherId], references: [id])
+  redeemedAt  DateTime @default(now())
+  deviceInfo  String?
+}
